@@ -1,0 +1,134 @@
+lang en_US
+keyboard --xlayouts='us'
+timezone America/Phoenix --utc
+rootpw $2b$10$gAfmSb5vaMk65kPRkYdhO..arp6PTIbLpCJ2T6BEGZ4FcPnq4uYpS --iscrypted
+reboot
+text
+#cdrom
+url --url="http://192.168.10.1/rhel10"
+ignoredisk --only-use=vda
+bootloader --append="rhgb quiet"
+autopart
+zerombr
+clearpart --linux --initlabel --drives=vda
+network --device=ens3 --hostname=oranges --bootproto=dhcp
+firstboot --disable
+selinux --enforcing
+firewall --enabled --ssh --service=nfs,mountd,rpc-bind,http
+services --enabled=nginx,nfs-server,autofs
+group --name=developer --gid=8888
+group --name=engineer --gid=7777
+group --name=HR --gid=6666
+user --name=bobby --uid=5000 --homedir=/sysadmins/bobby --groups=wheel
+
+user --name=carmack  --groups=developer
+user --name=trenton  --groups=developer
+
+user --name=rocketman  --groups=engineer --uid=4312
+user --name=lola  --groups=engineer
+%post  
+cat << YUMREPO > /etc/yum.repos.d/local.repo
+[LocalApps]
+name=Local Apps
+baseurl=http://tree/AppStream
+enabled=1
+gpgcheck=0
+
+[LocalBaseOs]
+name=Local BaseOs
+baseurl=http://tree/BaseOS
+enabled=1
+gpgcheck=0
+
+YUMREPO
+mkdir -p /etc/nginx
+cat << NGINXCONF > /etc/nginx/nginx.conf
+server {
+    listen 89;
+    server_name oranges_prod; # Your Bridge IP
+    root /srv/http;
+
+
+    # Proxy for BaseOS
+    location / {
+        root /srv/http;
+        index index.html index.htm;
+    }
+
+    # Proxy for AppStream
+}
+NGINXCONF
+
+
+mkdir -p /sysadmins
+
+## Random Engineer files
+mkdir -p /engineers/tests
+for item in {1..100}; do
+    efile=$(tr -dc 'a-z0-9' < /dev/urandom | head -c 10)
+    echo "$(openssl passwd -6 -stdin <<< $efile)" > /engineers/tests/$efile
+done
+
+### Carmack task
+mkdir -p /projects
+cat << CARMACK > /home/carmack/important_code.c
+#include <stdio.h>
+
+void main() {
+printf("Hello User!");
+return 0;
+}
+CARMACK
+
+
+### update task
+cat << EOF > /root/updatetools.sh
+echo "We're updating the tools here...."
+echo "Yeah this script actually doesn't do anything because of how this lab is setup, but we're pretending."
+echo "Hi btw, hope you're doing well"
+dnf update && dnf upgrade
+EOF
+
+systemctl enable nginx
+
+
+### Disk Task Creation
+# 1. Prepare the physical disk
+pvcreate /dev/vdc
+
+# 2. Create the Volume Group with 20MB Physical Extents (-s 20M)
+vgcreate -s 20M dev_vg /dev/vdc
+
+# 3. Create the Logical Volume using exactly 32 extents (-l 32)
+# Calculation: 32 * 20MB = 640MB
+lvcreate -l 32 -n dev_lv dev_vg
+
+# 4. Format as ext4 (no 300MB minimum size restriction)
+# -L sets the label (ext4 supports up to 16 chars, so 'dev_storage' is fine)
+mkfs.ext4 -L dev_storage /dev/mapper/dev_vg-dev_lv
+
+# 5. Persistent Mount via UUID
+mkdir -p /mnt/developer
+LV_UUID=$(blkid -s UUID -o value /dev/mapper/dev_vg-dev_lv)
+echo "UUID=${LV_UUID} /mnt/developer ext4 defaults 0 0" >> /etc/fstab
+
+
+setsebool -P nfs_export_all_ro 1
+setsebool -P use_nfs_home_dirs 1
+cat << NFSAUTO > /etc/auto.sysadmins
+* -rw,soft,intr tree:/home/&
+NFSAUTO
+
+echo "/sysadmins /etc/auto.sysadmins" >> /etc/auto.master.d/sysadmins.autofs
+
+
+%end
+%packages
+@^graphical-server-environment
+@web-server
+@network-server
+@file-server
+@standard
+autofs
+nginx
+%end

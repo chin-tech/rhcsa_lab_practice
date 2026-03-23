@@ -1,0 +1,83 @@
+lang en_US
+keyboard --xlayouts='us'
+timezone America/Phoenix --utc
+rootpw $2b$10$gAfmSb5vaMk65kPRkYdhO..arp6PTIbLpCJ2T6BEGZ4FcPnq4uYpS --iscrypted
+reboot
+text
+#cdrom
+url --url="http://192.168.10.1/rhel10"
+ignoredisk --only-use=vda
+bootloader --append="rhgb quiet"
+autopart
+zerombr
+clearpart --linux --initlabel --drives=vda
+network --device=ens3 --hostname=tree --bootproto=dhcp
+firstboot --disable
+selinux --enforcing
+firewall --enabled --ssh --service=nfs,mountd,rpc-bind,http
+services --enabled=nginx,nfs-server,autofs
+group --name=developer --gid=8888
+group --name=engineer --gid=7777
+user --name=bobby --uid=5000 --groups=wheel
+
+%post  
+sed -i -e '/local stratum/s/^#//' -e '/allow [0-9]/s/^#//' /etc/chrony.conf
+cat << YUMREPO > /etc/yum.repos.d/local.repo
+[LocalApps]
+name=Local Apps
+baseurl=http://192.168.10.1/rhel10/AppStream
+enabled=1
+gpgcheck=0
+
+[LocalBaseOs]
+name=Local BaseOs
+baseurl=http://192.168.10.1/rhel10/BaseOS
+enabled=1
+gpgcheck=0
+
+YUMREPO
+mkdir -p /etc/nginx
+cat << NGINXCONF > /etc/nginx/nginx.conf
+http {
+
+    server {
+        listen 80;
+        server_name tree; 
+
+        # Proxy for BaseOS the / allows the whole url to get forwarded
+        location /BaseOS/ {
+            proxy_pass http://192.168.10.1/rhel10/BaseOS/;
+            proxy_set_header Host cdn.redhat.com;
+        }
+
+        # Proxy for AppStream
+        location /AppStream/ {
+            proxy_pass http://192.168.10.1/rhel10/AppStream/;
+            proxy_set_header Host cdn.redhat.com;
+        }
+    }
+}
+events {}
+NGINXCONF
+
+setsebool -P httpd_can_network_connect 1
+cat << NFSEXPORT > /etc/exports
+/home/bobby  *(ro,sync,no_root_squash)
+NFSEXPORT
+
+setsebool -P nfs_export_all_ro 1
+
+ssh-keygen -t ed25519 -f /home/bobby/.ssh/bobbys_orange_key -N "" -q
+cat /home/bobby/.ssh/bobbus_orange_key.pub > /home/bobby/.ssh/authorized_keys
+chown bobby:bobby /home/bobby -R
+
+
+%end
+%packages
+@^graphical-server-environment
+@web-server
+@network-server
+@file-server
+@standard
+nginx
+%end

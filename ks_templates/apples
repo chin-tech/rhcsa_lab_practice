@@ -1,0 +1,70 @@
+lang en_US
+keyboard --xlayouts='us'
+timezone America/Phoenix --utc
+rootpw $2b$10$gAfmSb5vaMk65kPRkYdhO..arp6PTIbLpCJ2T6BEGZ4FcPnq4uYpS --iscrypted
+reboot
+text
+#cdrom
+url --url="http://192.168.10.1/rhel10"
+ignoredisk --only-use=vda
+bootloader --append="rhgb quiet"
+autopart
+zerombr
+clearpart --linux --initlabel --drives=vda
+network --device=ens3 --hostname=apples --bootproto=dhcp
+firstboot --disable
+selinux --enforcing
+
+firewall --enabled 
+services --enabled=nginx,nfs-server,autofs
+group --name=developer --gid=8888
+group --name=engineer --gid=7777
+user --name=bobby --uid=5000 --homedir=/sysadmins/bobby --groups=wheel
+user --name=doug --groups=developer
+user --name=rocketman  --groups=engineer --uid=4312
+%post  
+
+groupadd developer -g 8888
+useradd -m -G developer doug
+cat << EOF > /home/doug/index.html
+<h1> Dougs super bland server </h1>
+<p> Welcome! </p>
+EOF
+
+cat << DOUG_SYSTEMD > /etc/systemd/system/dougs_server.service
+[Unit]
+Description=Dougs Webserver
+
+[Service]
+Type=simple
+Restart=on-failure
+User=doug
+WorkingDirectory=/home/doug/
+ExecStart=/usr/bin/python3 -m http.server
+Restart-on=failure
+
+[Install]
+WantedBy=multi-user.target
+DOUG_SYSTEMD
+
+systemctl enable dougs_server.service
+
+mkdir -p /var/progs
+cat << ENGINEER > /var/progs/results.txt
+Complexity: 75
+Megatrons: 12
+Omicron: Persei 8
+ENGINEER
+
+chown rocketman:rocketman /var/progs/results.txt
+
+%end
+%packages
+@^graphical-server-environment
+@web-server
+@network-server
+@file-server
+@standard
+nginx
+autofs
+%end
